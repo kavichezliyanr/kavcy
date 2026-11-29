@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa';
+
+test('ML-DSA-65 (NIST FIPS 204) post-quantum compliance receipt signature & tamper rejection', () => {
+  const { publicKey, secretKey } = ml_dsa65.keygen();
+  const msg = new TextEncoder().encode(JSON.stringify({ externalBytes: 0, vaultId: 'kavcy-test' }));
+  const sig = ml_dsa65.sign(secretKey, msg);
+  assert.equal(ml_dsa65.verify(publicKey, msg, sig), true, 'Valid ML-DSA-65 signature must verify');
+
+  const forged = new TextEncoder().encode(JSON.stringify({ externalBytes: 999, vaultId: 'kavcy-test' }));
+  assert.equal(ml_dsa65.verify(publicKey, forged, sig), false, 'Tampered payload must fail ML-DSA-65 verification');
+});
 
 test('ML-KEM-768 + AES-256-GCM post-quantum vault roundtrip & tamper detection', async () => {
   const { publicKey, secretKey } = ml_kem768.keygen();

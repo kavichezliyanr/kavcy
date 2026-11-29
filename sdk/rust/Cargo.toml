@@ -1,0 +1,9 @@
+[package]
+name = "kavcy-core"
+version = "3.0.0"
+edition = "2021"
+license = "MIT"
+description = "Kavcy Rust core for GF(2^8) Shamir secret sharing and client-side RAG chunking."
+repository = "https://github.com/kavichezliyanr/kavcy"
+
+[dependencies]

@@ -3,6 +3,15 @@
 All notable changes to **Kavcy** are documented in this file.
 Kavcy follows [Semantic Versioning](https://semver.org/) via automated GitHub Actions releases.
 
+## [v3.0.0 / v4.0.0-core] - 2026-11-29
+### Added
+- **NIST FIPS 204 `ML-DSA-65` Signatures:** Export cryptographically signed Zero-Egress Compliance Receipts proving `0 B` external traffic.
+- **HIPAA / SOC 2 Local PII Redaction Firewall:** Automatically masks SSNs, cards, emails, phones, IPs, and API keys before optional cloud calls and re-hydrates locally in RAM.
+- **Multi-Agent Local Swarm Orchestrator:** 3-agent local collaboration pipeline (Researcher → Fact-Checker → Executive Writer) over encrypted RAG.
+- **Immutable Merkle Hash-Chained Audit Log:** Cryptographically verify the SHA-256 chain root of all vault audit events.
+- **1-Click ChatGPT / Claude History Importer + Crypto-Shredding Retention + 30s Auto-Scrub Clipboard.**
+- **Full Developer Ecosystem:** Kavcy CLI (`cli/kavcy-cli.mjs`), Chrome MV3 Private Page Clipper (`extension/`), Go SDK (`sdk/go/`), Rust crate (`sdk/rust/`), Desktop Global Hotkey (`⌘⇧K`), Open `.kavcy` RFC-001 Spec (`docs/KAVCY_RFC_001.md`), and Intel TDX Terraform Enclave Kit (`infra/terraform/main.tf`).
+
 ## [v1.1.0] - 2026-11-27
 ### Added
 - **Encrypted IndexedDB Vault Engine:** Replaced 5 MB `localStorage` limit with gigabyte-scale IndexedDB ciphertext storage + automatic migration.

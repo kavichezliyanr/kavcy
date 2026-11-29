@@ -101,7 +101,15 @@ Most cloud chatbots log your prompts and train on your private files. Most local
 
 ---
 
-## Official SDKs (Integrate Kavcy in Your Apps)
+## Official SDKs, CLI & Ecosystem
+- **Node.js / TypeScript SDK (`@kavcy/sdk`):** [`sdk/node/`](./sdk/node/README.md)
+- **Python SDK (`kavcy-sdk`):** [`sdk/python/`](./sdk/python/README.md)
+- **Go SDK (`kavcy-go`):** [`sdk/go/`](./sdk/go/kavcy.go)
+- **Rust Core Crate (`kavcy-core`):** [`sdk/rust/`](./sdk/rust/src/lib.rs)
+- **Kavcy CLI:** `node cli/kavcy-cli.mjs keygen | shamir-split | shamir-combine | sign`
+- **Chrome/Brave Private Page Clipper (MV3):** [`extension/`](./extension/manifest.json)
+- **Self-Hosted Intel TDX Enclave Kit (Terraform):** [`infra/terraform/main.tf`](./infra/terraform/main.tf)
+- **Open `.kavcy` Standard Specification (RFC-001):** [`docs/KAVCY_RFC_001.md`](./docs/KAVCY_RFC_001.md)
 
 ### Node.js / TypeScript (`@kavcy/sdk`)
 ```bash

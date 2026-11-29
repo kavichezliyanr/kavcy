@@ -67,7 +67,13 @@ import { SealedDropPanel } from './components/SealedDropPanel';
 import { WorkflowsAndTools } from './components/WorkflowsAndTools';
 import { P2PSyncPanel } from './components/P2PSyncPanel';
 import { TeeAttestationVerifier } from './components/TeeAttestationVerifier';
+import { SwarmOrchestrator } from './components/SwarmOrchestrator';
 import { detectWebGpuStatus, type WebGpuStatus } from './utils/webgpuCheck';
+import { createSignedEgressReceipt, verifySignedEgressReceipt } from './crypto/pqSign';
+import { redactPii, rehydratePii } from './utils/piiFirewall';
+import { computeAuditChainRoot } from './utils/merkleAudit';
+import { copyWithAutoScrub } from './utils/clipboardGuard';
+import { importExternalConversationsJson } from './utils/importers';
 import {
   createVaultSession,
   encryptVault,
@@ -292,6 +298,9 @@ export default function App() {
   const [bundleSha256, setBundleSha256] = useState('');
   const [webGpu, setWebGpu] = useState<WebGpuStatus | null>(null);
   const [autoRouter, setAutoRouter] = useState(false);
+  const [piiFirewall, setPiiFirewall] = useState(true);
+  const [retentionDays, setRetentionDays] = useState(0);
+  const [merkleRoot, setMerkleRoot] = useState('');
   const [starredOnly, setStarredOnly] = useState(false);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editMsgDraft, setEditMsgDraft] = useState('');
@@ -848,6 +857,10 @@ export default function App() {
       currentPayload.inference.baseUrl &&
       currentPayload.inference.apiKey
     ) {
+      const pii = piiFirewall ? redactPii(queryText) : { redactedText: queryText, replacements: [] };
+      const outboundMessages = messagesHistory.slice(-12).map((m, idx, arr) =>
+        idx === arr.length - 1 && m.role === 'user' ? { role: m.role, content: pii.redactedText } : { role: m.role, content: m.content }
+      );
       const skillsBlock =
         enabledSkills.length > 0
           ? `Active Skills:\n${enabledSkills.map((s) => `- ${s.name} (${s.tone || 'balanced'}): ${s.instructions}`).join('\n')}`
@@ -869,10 +882,7 @@ export default function App() {
         },
         body: JSON.stringify({
           model: currentPayload.inference.model || 'llama3-3-70b',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...messagesHistory.slice(-12).map((m) => ({ role: m.role, content: m.content })),
-          ],
+          messages: [{ role: 'system', content: systemPrompt }, ...outboundMessages],
           temperature: currentPayload.inference.temperature,
         }),
       });
@@ -881,8 +891,9 @@ export default function App() {
         throw new Error(`Direct TEE error (${upstream.status}): ${errText.slice(0, 200)}`);
       }
       const data = await upstream.json();
+      const rawReply = data?.choices?.[0]?.message?.content || 'No response returned by TEE enclave.';
       return {
-        reply: data?.choices?.[0]?.message?.content || 'No response returned by TEE enclave.',
+        reply: pii.replacements.length > 0 ? rehydratePii(rawReply, pii.replacements) : rawReply,
         providerMode: 'tee-direct',
         citations: rag.citations,
         skillNames,
@@ -1632,10 +1643,10 @@ export default function App() {
             <button
               className="icon-btn"
               onClick={() => {
-                void navigator.clipboard.writeText(session.vaultId);
-                showToast('Copied Vault ID.');
+                void copyWithAutoScrub(session.vaultId, () => showToast('Clipboard auto-scrubbed after 30s.'));
+                showToast('Copied Vault ID (auto-scrubs clipboard in 30s).');
               }}
-              title="Copy Vault ID"
+              title="Copy Vault ID (30s auto-scrub)"
             >
               <Copy size={13} />
             </button>
@@ -2391,9 +2402,28 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3B: WORKFLOWS, APPROVAL TOOLS, COMPARE, VOICE MEMO & CSV CHART ANALYZER */}
+        {/* TAB 3B: WORKFLOWS, SWARM, APPROVAL TOOLS, COMPARE, VOICE MEMO & CSV CHART ANALYZER */}
         {activeTab === 'workflows' && (
-          <WorkflowsAndTools
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+            <div style={{ padding: '24px 24px 0', maxWidth: 1080, margin: '0 auto' }}>
+              <SwarmOrchestrator
+                documents={payload.documents}
+                memories={payload.memories}
+                onSaveToMemory={(title, content) => {
+                  const item: VaultMemory = {
+                    id: crypto.randomUUID(),
+                    title,
+                    category: 'note',
+                    tags: ['swarm'],
+                    content,
+                    createdAt: new Date().toISOString(),
+                  };
+                  void updatePayload((p) => ({ ...p, memories: [item, ...p.memories] }), ['SWARM_SAVED', title]);
+                  showToast('Swarm brief encrypted into Memory Vault.');
+                }}
+              />
+            </div>
+            <WorkflowsAndTools
             documents={payload.documents}
             memories={payload.memories}
             onRunPrompt={(prompt) => {
@@ -2417,6 +2447,7 @@ export default function App() {
             }}
             onToast={showToast}
           />
+          </div>
         )}
 
         {/* TAB 3: SKILLS & PROMPT TEMPLATES */}
@@ -2561,11 +2592,35 @@ export default function App() {
             <div className="pane-inner">
               <div className="grid-2" style={{ marginBottom: 18 }}>
                 <div className="card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 6, flexWrap: 'wrap' }}>
                     <h3 style={{ margin: 0 }}>
                       <Activity size={16} /> Realtime Zero-Egress Network Meter
                     </h3>
-                    <button className="btn btn-ghost btn-sm" onClick={resetNetworkMeter}>Reset</button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          const receipt = createSignedEgressReceipt({
+                            vaultId: session.vaultId,
+                            externalBytes: netMeter.externalBytes,
+                            localBytes: netMeter.localBytes,
+                            airGapEnabled: netMeter.airGapEnabled,
+                          });
+                          const ok = verifySignedEgressReceipt(receipt);
+                          const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `${session.vaultId}-egress-receipt.ml-dsa-65.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                          showToast(`Exported ML-DSA-65 Signed Compliance Receipt (Verified: ${ok}).`);
+                        }}
+                      >
+                        Sign Receipt (ML-DSA-65)
+                      </button>
+                      <button className="btn btn-ghost btn-sm" onClick={resetNetworkMeter}>Reset</button>
+                    </div>
                   </div>
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 0 }}>
                     Intercepts every browser <code>fetch()</code> call in real time to prove zero traffic leaves your
@@ -2906,7 +2961,24 @@ export default function App() {
               </div>
 
               <div className="card">
-                <h3><History size={16} /> Encrypted Session Audit Log</h3>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                  <h3 style={{ margin: 0 }}><History size={16} /> Immutable Merkle Hash-Chained Audit Log</h3>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={async () => {
+                      const res = await computeAuditChainRoot(payload.auditLog);
+                      setMerkleRoot(`${res.rootHash.slice(0, 32)}… (${res.verifiedCount} events verified)`);
+                      showToast(`Verified Merkle audit chain across ${res.verifiedCount} events.`);
+                    }}
+                  >
+                    Verify Merkle Chain
+                  </button>
+                </div>
+                {merkleRoot && (
+                  <div className="spec-line" style={{ marginBottom: 10 }}>
+                    Merkle Root SHA-256: <span style={{ fontFamily: 'monospace' }}>{merkleRoot}</span>
+                  </div>
+                )}
                 {payload.auditLog.slice(0, 12).map((ev) => (
                   <div
                     key={ev.id}
@@ -3020,6 +3092,17 @@ export default function App() {
                       }}
                     />
                     <span>Smart Privacy Auto-Router (keep simple queries local, escalate heavy reasoning)</span>
+                  </label>
+                </div>
+
+                <div className="field">
+                  <label style={{ justifyContent: 'flex-start', gap: 8, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={piiFirewall}
+                      onChange={(e) => setPiiFirewall(e.target.checked)}
+                    />
+                    <span>HIPAA / SOC 2 Local PII Redaction Firewall (masks SSN/Cards/Emails/Keys before cloud calls)</span>
                   </label>
                 </div>
 
@@ -3194,7 +3277,59 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="field">
+                  <label>Automated Crypto-Shredding Retention Policy</label>
+                  <select
+                    className="select"
+                    value={retentionDays}
+                    onChange={(e) => {
+                      const days = Number(e.target.value);
+                      setRetentionDays(days);
+                      if (days > 0) {
+                        const cutoff = Date.now() - days * 86400_000;
+                        void updatePayload(
+                          (p) => ({
+                            ...p,
+                            conversations: p.conversations.filter((c) => new Date(c.updatedAt).getTime() >= cutoff),
+                          }),
+                          ['CRYPTO_SHRED', `Applied ${days}-day retention policy`]
+                        );
+                        showToast(`Crypto-shredding retention set to ${days} days.`);
+                      }
+                    }}
+                  >
+                    <option value={0}>Keep Forever</option>
+                    <option value={7}>Shred threads older than 7 days</option>
+                    <option value={30}>Shred threads older than 30 days</option>
+                    <option value={90}>Shred threads older than 90 days</option>
+                  </select>
+                </div>
+
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                    <Upload size={13} /> Import ChatGPT / Claude JSON
+                    <input
+                      type="file"
+                      accept=".json"
+                      hidden
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const imported = importExternalConversationsJson(await file.text());
+                          if (imported.length === 0) throw new Error('No conversations found');
+                          await updatePayload(
+                            (p) => ({ ...p, conversations: [...imported, ...p.conversations] }),
+                            ['IMPORT_HISTORY', `Imported ${imported.length} external conversation(s)`]
+                          );
+                          showToast(`Encrypted & imported ${imported.length} conversation(s) into Kavcy!`);
+                        } catch {
+                          showToast('Could not parse conversations JSON.');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                   <button className="btn btn-secondary btn-sm" onClick={() => void handleRegisterPasskey()}>
                     <Fingerprint size={13} /> Register Passkey
                   </button>

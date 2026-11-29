@@ -1,16 +1,16 @@
 /**
- * Lightweight Electron desktop wrapper for macOS (.dmg) and Windows (.exe).
- * Starts the local zero-knowledge sync server and opens the built app with
- * hardware-validated optional local Ollama model auto-pull.
+ * Kavcy Desktop Wrapper for macOS (.dmg) and Windows (.exe).
+ * Includes Global Hotkey Launcher (Cmd/Ctrl + Shift + K) and local zero-knowledge server.
  */
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, globalShortcut } = require('electron');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 
 let serverProc = null;
+let mainWin = null;
 
 function createWindow() {
-  const win = new BrowserWindow({
+  mainWin = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 390,
@@ -23,7 +23,7 @@ function createWindow() {
     },
   });
 
-  win.loadURL('http://127.0.0.1:8787');
+  mainWin.loadURL('http://127.0.0.1:8787');
 }
 
 app.whenReady().then(() => {
@@ -32,7 +32,22 @@ app.whenReady().then(() => {
     env: { ...process.env, PORT: '8787', NODE_ENV: 'production' },
   });
 
-  setTimeout(createWindow, 600);
+  setTimeout(() => {
+    createWindow();
+    globalShortcut.register('CommandOrControl+Shift+K', () => {
+      if (!mainWin) return;
+      if (mainWin.isVisible()) mainWin.hide();
+      else {
+        mainWin.show();
+        mainWin.focus();
+      }
+    });
+  }, 600);
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (serverProc) serverProc.kill();
 });
 
 app.on('window-all-closed', () => {

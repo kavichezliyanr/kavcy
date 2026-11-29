@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Kavcy Private Page Clipper",
+  "version": "3.0.0",
+  "description": "Clip any webpage or selection into a zero-telemetry Markdown snippet ready for your Kavcy ML-KEM-768 RAG vault.",
+  "permissions": ["activeTab", "scripting", "clipboardWrite"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Clip to Kavcy Vault"
+  }
+}
